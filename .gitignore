@@ -9,6 +9,7 @@
 .externalNativeBuild
 .cxx
 *.apk
+/apk-output
 *.aab
 *.jks
 *.keystore

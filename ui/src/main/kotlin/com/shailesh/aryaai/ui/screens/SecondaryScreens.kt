@@ -303,7 +303,33 @@ fun VoiceStudioScreen(coordinator: AryaAgentCoordinator) {
     ) {
         item {
             Spacer(Modifier.height(8.dp))
-            SectionHeader("Voice Studio", "Hindi / English / Hinglish TTS voices, speed, pitch & personality")
+            SectionHeader("Voice Studio", "Human Neural Voices (Gemini TTS) + Android TTS fallback")
+        }
+        item {
+            AryaCard {
+                Text("Human Neural Voice (Recommended)", color = style.primaryAccent, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Select a natural human Hindi/English/Hinglish voice powered by Gemini Native Audio TTS (requires Gemini key in Hub → AI Providers).", color = style.textSecondary, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.shailesh.aryaai.voice.GeminiNeuralVoices.all.forEach { v ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                scope.launch {
+                                    coordinator.settingsRepo.setNeuralVoice(true, v.id)
+                                    coordinator.speakSmart(previewText, SupportedLanguage.HINGLISH)
+                                }
+                            },
+                            label = { Text("${v.id} · ${v.gender}", fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                AryaAccentButton("PREVIEW HUMAN NEURAL VOICE", onClick = {
+                    scope.launch { coordinator.speakSmart(previewText, SupportedLanguage.HINGLISH) }
+                }, modifier = Modifier.fillMaxWidth())
+            }
         }
         item {
             AryaCard {

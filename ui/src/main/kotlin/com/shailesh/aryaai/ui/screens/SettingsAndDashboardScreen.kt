@@ -110,37 +110,15 @@ fun SettingsScreen(coordinator: AryaAgentCoordinator) {
         // 2. AI Provider & Encrypted API Key Config
         item {
             AryaCard {
-                Text("AI Provider (Encrypted Storage)", color = style.primaryAccent, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("local-offline" to "Offline NLU", "gemini" to "Gemini", "openai" to "OpenAI").forEach { (id, label) ->
-                        FilterChip(
-                            selected = settings.aiProviderId == id,
-                            onClick = { scope.launch { coordinator.settingsRepo.setAiProvider(id) } },
-                            label = { Text(label, fontSize = 12.sp) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    label = { Text("Enter API Key for selected cloud provider") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
+                Text("AI Provider (9 Providers + Custom + Live Models)", color = style.primaryAccent, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Active: ${settings.aiProviderId.uppercase()} · ${settings.selectedModel}", color = style.textSecondary, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
-                AryaAccentButton("SAVE KEY SECURELY", onClick = {
-                    val keyName = if (settings.aiProviderId == "openai") EncryptedStorageManager.KEY_OPENAI_API else EncryptedStorageManager.KEY_GEMINI_API
-                    val res = coordinator.encryptedStorage.putSecret(keyName, apiKeyInput.trim())
-                    apiStatus = when (res) {
-                        is com.shailesh.aryaai.core.AryaResult.Success -> { apiKeyInput = ""; "Key saved in AES-256 EncryptedSharedPreferences." }
-                        is com.shailesh.aryaai.core.AryaResult.Failure -> res.error.message
-                    }
+                AryaAccentButton("OPEN AI PROVIDERS & MODEL PICKER", onClick = {
+                    coordinator.eventBus.emit(com.shailesh.aryaai.core.AryaEvent.NavigateTo("ai_providers"))
                 }, modifier = Modifier.fillMaxWidth())
-                apiStatus?.let { Spacer(Modifier.height(4.dp)); Text(it, color = style.secondaryAccent, fontSize = 11.sp) }
-                KeyValueRow("Hardware Encrypted Store", if (coordinator.encryptedStorage.isHardwareEncrypted()) "ACTIVE" else "UNAVAILABLE")
+                Spacer(Modifier.height(6.dp))
+                KeyValueRow("Hardware Encrypted Store", if (coordinator.encryptedStorage.isHardwareEncrypted()) "ACTIVE" else "ERROR: ${coordinator.encryptedStorage.lastInitError() ?: "Unavailable"}")
             }
         }
 

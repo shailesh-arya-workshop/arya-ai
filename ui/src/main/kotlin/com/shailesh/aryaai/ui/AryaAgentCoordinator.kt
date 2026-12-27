@@ -7,7 +7,9 @@ import com.shailesh.aryaai.accessibility.AryaAccessibilityService
 import com.shailesh.aryaai.accessibility.ShizukuBridge
 import com.shailesh.aryaai.ai.AiCompletionRequest
 import com.shailesh.aryaai.ai.AiMessage
+import com.shailesh.aryaai.ai.AiProviderCatalog
 import com.shailesh.aryaai.ai.AiRouter
+import com.shailesh.aryaai.ai.AnthropicProvider
 import com.shailesh.aryaai.ai.ConversationContext
 import com.shailesh.aryaai.ai.GeminiProvider
 import com.shailesh.aryaai.ai.LocalOfflineBrain
@@ -32,6 +34,7 @@ import com.shailesh.aryaai.core.AryaEventBus
 import com.shailesh.aryaai.core.AryaResult
 import com.shailesh.aryaai.core.ConfirmationRequest
 import com.shailesh.aryaai.core.DeviceSnapshot
+import com.shailesh.aryaai.core.SupportedLanguage
 import com.shailesh.aryaai.files.FileIntelligenceRepository
 import com.shailesh.aryaai.media.MediaControlAdapter
 import com.shailesh.aryaai.memory.AryaDatabase
@@ -49,21 +52,30 @@ import com.shailesh.aryaai.security.BankingProtectionEngine
 import com.shailesh.aryaai.security.EmergencyStopController
 import com.shailesh.aryaai.security.EncryptedStorageManager
 import com.shailesh.aryaai.security.PermissionPolicyManager
+import com.shailesh.aryaai.settings.UserSettings
 import com.shailesh.aryaai.settings.UserSettingsRepository
 import com.shailesh.aryaai.teacharya.TeachAryaEngine
+import com.shailesh.aryaai.voice.GeminiNeuralTtsPlayer
 import com.shailesh.aryaai.voice.SpeechRecognitionManager
 import com.shailesh.aryaai.voice.TtsEngineManager
 import com.shailesh.aryaai.voicestudio.VoiceStudioManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
- * Central application dependency graph & agent coordinator connecting all 20 modules
- * cleanly without any fake actions or hardcoded credentials.
+ * Central ARYA AI v2.0 coordinator connecting all 20 modules, 9 AI Providers + Custom,
+ * Gemini Human Neural TTS (with device TTS fallback), Full-Screen Live Voice HUD,
+ * transparent cloud error reporting, and strict Banking Protection.
  */
 class AryaAgentCoordinator(private val context: Context) {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     val eventBus = AryaEventBus()
     val bankingProtection: BankingProtectionEngine = AryaAccessibilityService.bankingProtection
     val emergencyStop = EmergencyStopController()
@@ -96,6 +108,7 @@ class AryaAgentCoordinator(private val context: Context) {
 
     val speechRecognizer = SpeechRecognitionManager(context)
     val ttsEngine = TtsEngineManager(context)
+    val neuralTts = GeminiNeuralTtsPlayer()
     val voiceStudio = VoiceStudioManager(ttsEngine)
 
     val actionRegistry = ActionRegistry()
@@ -103,13 +116,35 @@ class AryaAgentCoordinator(private val context: Context) {
     val workflowEngine = WorkflowEngine(executionEngine)
     val teachAryaEngine = TeachAryaEngine(bankingProtection)
 
+    @Volatile
+    private var cachedSettings: UserSettings = UserSettings()
+
     private val localBrain = LocalOfflineBrain(bankingProtection)
-    val aiRouter = AiRouter(
+    val aiRouter: AiRouter = AiRouter(
         localBrain = localBrain,
-        providers = mapOf(
-            "gemini" to GeminiProvider(encryptedStorage),
-            "openai" to OpenAiCompatibleProvider(encryptedStorage)
-        )
+        providers = buildMap {
+            put("gemini", GeminiProvider(encryptedStorage, modelProvider = { cachedSettings.selectedModel.ifBlank { "gemini-2.5-flash" } }))
+            put("anthropic", AnthropicProvider(encryptedStorage, modelProvider = { cachedSettings.selectedModel.ifBlank { "claude-3-5-sonnet-latest" } }))
+            AiProviderCatalog.presets
+                .filter { !it.isGemini && !it.isAnthropic }
+                .forEach { preset ->
+                    put(
+                        preset.id,
+                        OpenAiCompatibleProvider(
+                            storage = encryptedStorage,
+                            providerId = preset.id,
+                            baseUrlProvider = {
+                                if (preset.isCustom) cachedSettings.customBaseUrl else preset.baseUrl
+                            },
+                            modelProvider = {
+                                if (cachedSettings.aiProviderId == preset.id && cachedSettings.selectedModel.isNotBlank()) {
+                                    cachedSettings.selectedModel
+                                } else preset.defaultModel
+                            }
+                        )
+                    )
+                }
+        }
     )
 
     private val _agentState = MutableStateFlow(AgentState.IDLE)
@@ -127,20 +162,136 @@ class AryaAgentCoordinator(private val context: Context) {
     private val _deviceSnapshot = MutableStateFlow<DeviceSnapshot?>(null)
     val deviceSnapshot: StateFlow<DeviceSnapshot?> = _deviceSnapshot.asStateFlow()
 
-    private val _lastTaskLabel = MutableStateFlow("Ready for your command")
+    private val _lastTaskLabel = MutableStateFlow("Ji Sir, bataiye kaise madad karoon?")
     val lastTaskLabel: StateFlow<String> = _lastTaskLabel.asStateFlow()
+
+    private val _lastAryaReply = MutableStateFlow("Ji Sir, main ARYA hoon. Tap karke baat kariye — main sun raha hoon.")
+    val lastAryaReply: StateFlow<String> = _lastAryaReply.asStateFlow()
+
+    private val _lastUserTranscript = MutableStateFlow("")
+    val lastUserTranscript: StateFlow<String> = _lastUserTranscript.asStateFlow()
+
+    private val _liveVoiceOpen = MutableStateFlow(false)
+    val liveVoiceOpen: StateFlow<Boolean> = _liveVoiceOpen.asStateFlow()
 
     private var lastActionRequest: ActionRequest? = null
 
     init {
         AryaForegroundService.emergencyStopHook = {
-            emergencyStop.triggerStop("Notification Emergency Stop")
-            _agentState.value = AgentState.EMERGENCY_STOPPED
-            ttsEngine.stop()
-            speechRecognizer.stopListening()
+            triggerEmergencyStop()
+        }
+        appScope.launch {
+            settingsRepo.settingsFlow.collect { s ->
+                cachedSettings = s
+                aiRouter.setActiveProvider(s.aiProviderId)
+            }
         }
         registerAllActions()
         refreshDeviceSnapshot()
+    }
+
+    fun openLiveVoice() {
+        _liveVoiceOpen.value = true
+        startVoiceCapture()
+    }
+
+    fun closeLiveVoice() {
+        _liveVoiceOpen.value = false
+        speechRecognizer.stopListening()
+        neuralTts.stop()
+        ttsEngine.stop()
+        if (_agentState.value != AgentState.EMERGENCY_STOPPED) {
+            _agentState.value = AgentState.IDLE
+        }
+    }
+
+    fun startVoiceCapture() {
+        if (emergencyStop.isStopped.value) {
+            _lastTaskLabel.value = "Emergency stop active. Resume first."
+            return
+        }
+        neuralTts.stop()
+        ttsEngine.stop()
+        _lastUserTranscript.value = ""
+        _agentState.value = AgentState.LISTENING
+        speechRecognizer.startListening(SupportedLanguage.HINGLISH) { spoken ->
+            _lastUserTranscript.value = spoken
+            appScope.launch {
+                handleUserMessage(spoken, speakReply = true, fromLiveVoice = _liveVoiceOpen.value)
+            }
+        }
+    }
+
+    fun stopVoiceCapture() {
+        speechRecognizer.stopListening()
+        if (_agentState.value == AgentState.LISTENING) _agentState.value = AgentState.IDLE
+    }
+
+    suspend fun saveAndActivateProviderKey(
+        providerId: String,
+        apiKey: String,
+        model: String,
+        customName: String = "",
+        customBaseUrl: String = ""
+    ): AryaResult<String> {
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.isNotEmpty()) {
+            val res = encryptedStorage.putSecret(EncryptedStorageManager.keyForProvider(providerId), trimmedKey)
+            if (res is AryaResult.Failure) return res
+        }
+        val finalModel = model.trim().ifBlank { AiProviderCatalog.find(providerId)?.defaultModel.orEmpty() }
+        if (providerId == "custom") {
+            settingsRepo.setCustomProvider(customName, customBaseUrl, finalModel)
+        } else {
+            settingsRepo.setAiProvider(providerId, finalModel)
+        }
+        cachedSettings = cachedSettings.copy(
+            aiProviderId = providerId,
+            selectedModel = finalModel,
+            customProviderName = if (customName.isNotBlank()) customName else cachedSettings.customProviderName,
+            customBaseUrl = if (customBaseUrl.isNotBlank()) customBaseUrl else cachedSettings.customBaseUrl
+        )
+        aiRouter.setActiveProvider(providerId)
+        val masked = encryptedStorage.maskedSecret(EncryptedStorageManager.keyForProvider(providerId))
+        return AryaResult.Success("ACTIVE: $providerId ($finalModel) • Key: ${masked ?: "MISSING"}")
+    }
+
+    suspend fun fetchModelsFor(providerId: String): AryaResult<List<String>> {
+        val provider = aiRouter.getProvider(providerId)
+            ?: return AryaResult.Failure(AryaError.NotFound("Provider '$providerId' not found."))
+        return provider.fetchModels()
+    }
+
+    suspend fun testProviderConnection(providerId: String): AryaResult<String> {
+        val provider = aiRouter.getProvider(providerId)
+            ?: return AryaResult.Failure(AryaError.NotFound("Provider '$providerId' not found."))
+        return provider.testConnection()
+    }
+
+    suspend fun speakSmart(text: String, language: SupportedLanguage = SupportedLanguage.HINGLISH, onDone: (() -> Unit)? = null) {
+        val settings = settingsRepo.settingsFlow.first()
+        val geminiKey = encryptedStorage.getSecret(EncryptedStorageManager.KEY_GEMINI_API)?.trim()
+        _agentState.value = AgentState.SPEAKING
+
+        if (settings.useNeuralGeminiVoice && !geminiKey.isNullOrBlank()) {
+            val res = neuralTts.speak(
+                text = text,
+                apiKey = geminiKey,
+                voiceName = settings.geminiVoiceName,
+                styleInstruction = "Speak like ARYA AI (warm, natural, human Hindi/Hinglish voice like a caring smart companion).",
+                onCompleted = {
+                    if (_agentState.value == AgentState.SPEAKING) _agentState.value = AgentState.IDLE
+                    onDone?.invoke()
+                }
+            )
+            if (res is AryaResult.Success) return
+        }
+
+        // Graceful fallback to best Android TTS voice
+        ttsEngine.configure(settings.voiceSpeed, settings.voicePitch, settings.voiceVolume, settings.selectedVoiceId.ifBlank { null })
+        ttsEngine.speak(text, language)
+        _agentState.value = AgentState.IDLE
+        onDone?.invoke()
     }
 
     private fun registerAllActions() {
@@ -168,12 +319,12 @@ class AryaAgentCoordinator(private val context: Context) {
         })
         actionRegistry.register(RegisteredAction("system.nav.back", "Back navigation (Accessibility)", listOf("BIND_ACCESSIBILITY_SERVICE"), ActionRiskLevel.LOW) { req ->
             val svc = AryaAccessibilityService.instance
-                ?: return@RegisteredAction AryaResult.Failure(AryaError.PermissionDenied("ACCESSIBILITY", "Enable ARYA Accessibility in Settings for Back navigation."))
+                ?: return@RegisteredAction AryaResult.Failure(AryaError.PermissionDenied("ACCESSIBILITY", "Enable ARYA Accessibility in Hub → Automation."))
             AryaResult.Success(ActionResult(req.actionId, svc.performBack(), "Back performed.", verified = true))
         })
         actionRegistry.register(RegisteredAction("system.nav.recents", "Recent apps (Accessibility)", listOf("BIND_ACCESSIBILITY_SERVICE"), ActionRiskLevel.LOW) { req ->
             val svc = AryaAccessibilityService.instance
-                ?: return@RegisteredAction AryaResult.Failure(AryaError.PermissionDenied("ACCESSIBILITY", "Enable ARYA Accessibility in Settings for Recents."))
+                ?: return@RegisteredAction AryaResult.Failure(AryaError.PermissionDenied("ACCESSIBILITY", "Enable ARYA Accessibility in Hub → Automation."))
             AryaResult.Success(ActionResult(req.actionId, svc.performRecents(), "Recents opened.", verified = true))
         })
         actionRegistry.register(RegisteredAction("system.settings.wifi", "Open Wi-Fi Settings Panel", riskLevel = ActionRiskLevel.LOW) { req ->
@@ -250,7 +401,7 @@ class AryaAgentCoordinator(private val context: Context) {
         _deviceSnapshot.value = deviceIntel.captureSnapshot()
     }
 
-    suspend fun handleUserMessage(rawInput: String, speakReply: Boolean = true) {
+    suspend fun handleUserMessage(rawInput: String, speakReply: Boolean = true, fromLiveVoice: Boolean = false) {
         val input = rawInput.trim()
         if (input.isEmpty()) return
 
@@ -259,34 +410,32 @@ class AryaAgentCoordinator(private val context: Context) {
             return
         }
 
+        _lastUserTranscript.value = input
         _agentState.value = AgentState.THINKING
         val convId = _activeConversationId.value ?: conversationEngine.getOrCreateActiveConversation().id.also {
             _activeConversationId.value = it
         }
 
-        // Persist user message immediately for last-message memory
         conversationEngine.appendMessage(convId, "user", input)
 
-        // Detect explicit "remember this" / "yaad rakhna"
         memoryEngine.detectImportantFact(input)?.let { (cat, fact) ->
             memoryEngine.remember("fact_${System.currentTimeMillis()}", fact, cat)
         }
 
-        // Check learned Teach ARYA skills first
         val matchedSkill = teachAryaEngine.matchByUtterance(input)
         if (matchedSkill != null) {
             val report = teachAryaEngine.replaySkill(matchedSkill, workflowEngine, userConfirmedSensitive = false)
-            val reply = "Skill '${matchedSkill.name}' ran: ${report.completedSteps}/${report.totalSteps} steps completed."
+            val reply = "Ji Sir, '${matchedSkill.name}' chala diya (${report.completedSteps}/${report.totalSteps} steps done)."
             conversationEngine.appendMessage(convId, "assistant", reply, intent = "skill_replay")
             _lastTaskLabel.value = reply
-            _agentState.value = AgentState.IDLE
-            if (speakReply) ttsEngine.speak(reply)
+            _lastAryaReply.value = reply
+            if (speakReply) speakSmart(reply)
+            else _agentState.value = AgentState.IDLE
             return
         }
 
-        // Build rich context from persisted continuity snapshot
         val snapshot = conversationEngine.getContinuationSnapshot(convId)
-        val recentMsgs = database.conversationDao().getRecentMessages(convId, 12).reversed()
+        val recentMsgs = database.conversationDao().getRecentMessages(convId, 14).reversed()
             .dropLast(1)
             .map { AiMessage(it.role, it.content) }
 
@@ -301,6 +450,7 @@ class AryaAgentCoordinator(private val context: Context) {
         )
 
         val settings = settingsRepo.settingsFlow.first()
+        cachedSettings = settings
         aiRouter.setActiveProvider(settings.aiProviderId)
         val aiResult = aiRouter.route(AiCompletionRequest(input, ctx))
 
@@ -327,13 +477,28 @@ class AryaAgentCoordinator(private val context: Context) {
             "${aiResult.replyText}\n${extraNotes.joinToString("\n")}"
         } else aiResult.replyText
 
-        conversationEngine.appendMessage(convId, "assistant", finalReply, aiResult.detectedLanguage.code, aiResult.intent)
-        _lastTaskLabel.value = finalReply.lines().first().take(72)
+        conversationEngine.appendMessage(
+            convId,
+            "assistant",
+            finalReply,
+            aiResult.detectedLanguage.code,
+            "${aiResult.providerId}:${aiResult.modelUsed}"
+        )
+        _lastAryaReply.value = finalReply
+        _lastTaskLabel.value = "${aiResult.providerId.uppercase()} · ${aiResult.modelUsed}"
 
-        if (_pendingConfirmation.value == null) _agentState.value = AgentState.IDLE
-        if (speakReply) {
-            ttsEngine.configure(settings.voiceSpeed, settings.voicePitch, settings.voiceVolume, settings.selectedVoiceId.ifBlank { null })
-            ttsEngine.speak(aiResult.replyText, aiResult.detectedLanguage)
+        if (speakReply && aiResult.intent != "provider_error") {
+            speakSmart(
+                text = aiResult.replyText,
+                language = aiResult.detectedLanguage,
+                onDone = {
+                    if (fromLiveVoice && _liveVoiceOpen.value && settings.continuousVoiceMode && !emergencyStop.isStopped.value) {
+                        appScope.launch { startVoiceCapture() }
+                    }
+                }
+            )
+        } else if (_pendingConfirmation.value == null) {
+            _agentState.value = AgentState.IDLE
         }
     }
 
@@ -344,6 +509,7 @@ class AryaAgentCoordinator(private val context: Context) {
         when (val outcome = executionEngine.execute(approvedReq)) {
             is ExecutionOutcome.Executed -> {
                 _lastTaskLabel.value = outcome.result.message
+                _lastAryaReply.value = outcome.result.message
                 _activeConversationId.value?.let {
                     conversationEngine.appendMessage(it, "assistant", "Done: ${outcome.result.message}")
                 }
@@ -365,8 +531,10 @@ class AryaAgentCoordinator(private val context: Context) {
     fun triggerEmergencyStop() {
         emergencyStop.triggerStop("Stopped from UI")
         speechRecognizer.stopListening()
+        neuralTts.stop()
         ttsEngine.stop()
         _pendingConfirmation.value = null
+        _liveVoiceOpen.value = false
         _agentState.value = AgentState.EMERGENCY_STOPPED
         _lastTaskLabel.value = "Emergency Stop active"
     }
@@ -374,7 +542,7 @@ class AryaAgentCoordinator(private val context: Context) {
     fun resumeAgent() {
         emergencyStop.resume()
         _agentState.value = AgentState.IDLE
-        _lastTaskLabel.value = "ARYA AI resumed & ready"
+        _lastTaskLabel.value = "ARYA AI online & ready"
     }
 
     suspend fun startNewConversation() {
