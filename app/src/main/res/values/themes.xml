@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AryaAI" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/arya_obsidian</item>
+        <item name="android:statusBarColor">@color/arya_obsidian</item>
+        <item name="android:navigationBarColor">@color/arya_obsidian</item>
+    </style>
+</resources>

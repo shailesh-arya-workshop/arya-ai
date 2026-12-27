@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ARYA AI</string>
+    <string name="accessibility_service_label">ARYA AI Safe Navigation</string>
+    <string name="accessibility_service_desc">Optional authorized UI navigation for non-financial apps only. Banking, UPI, wallet, OTP, and unknown apps are strictly excluded by the Banking Protection Engine.</string>
+    <string name="notification_listener_label">ARYA AI Briefing Summaries</string>
+</resources>
