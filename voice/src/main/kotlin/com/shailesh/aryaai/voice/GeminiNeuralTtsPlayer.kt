@@ -51,6 +51,16 @@ class GeminiNeuralTtsPlayer {
     @Volatile
     private var activeTrack: AudioTrack? = null
 
+    @Volatile
+    private var quotaCooldownUntilMs: Long = 0L
+
+    fun isInQuotaCooldown(): Boolean = System.currentTimeMillis() < quotaCooldownUntilMs
+
+    fun resetCooldown() {
+        quotaCooldownUntilMs = 0L
+        _lastError.value = null
+    }
+
     suspend fun speak(
         text: String,
         apiKey: String,
@@ -58,6 +68,11 @@ class GeminiNeuralTtsPlayer {
         styleInstruction: String = "Speak naturally, warmly, and expressively like a helpful human friend in Hindi/Hinglish.",
         onCompleted: (() -> Unit)? = null
     ): AryaResult<Unit> = withContext(Dispatchers.IO) {
+        if (isInQuotaCooldown()) {
+            return@withContext AryaResult.Failure(
+                AryaError.ProviderError("gemini-tts", "Gemini TTS quota cooldown — using crisp device voice.")
+            )
+        }
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
             return@withContext AryaResult.Failure(AryaError.Validation("Gemini API key missing for Neural Voice."))
@@ -112,9 +127,17 @@ class GeminiNeuralTtsPlayer {
             conn.disconnect()
 
             if (code !in 200..299) {
-                val err = "Neural TTS HTTP $code: ${body.take(180)}"
-                _lastError.value = err
-                return@withContext AryaResult.Failure(AryaError.ProviderError("gemini-tts", err))
+                val friendlyErr = if (code == 429) {
+                    quotaCooldownUntilMs = System.currentTimeMillis() + 5 * 60_000L
+                    "Gemini TTS quota reached (429) — using device voice."
+                } else {
+                    val apiMsg = runCatching {
+                        JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                    }.getOrDefault("").take(80)
+                    "Neural TTS HTTP $code${if (apiMsg.isNotBlank()) ": $apiMsg" else ""}"
+                }
+                _lastError.value = friendlyErr
+                return@withContext AryaResult.Failure(AryaError.ProviderError("gemini-tts", friendlyErr))
             }
 
             val root = JSONObject(body)

@@ -60,8 +60,13 @@ class AiRouter(
         if (cloud != null) {
             return when (val res = cloud.complete(request)) {
                 is AryaResult.Success -> {
-                    updateStats(isCloud = true, providerId = res.data.providerId, model = res.data.modelUsed, tokens = res.data.estimatedTokens, error = null)
-                    res.data
+                    val parsed = ActionTagParser.parse(res.data.replyText, request.userMessage)
+                    val enriched = res.data.copy(
+                        replyText = parsed.cleanReply.ifBlank { res.data.replyText },
+                        plannedActions = parsed.actions
+                    )
+                    updateStats(isCloud = true, providerId = enriched.providerId, model = enriched.modelUsed, tokens = enriched.estimatedTokens, error = null)
+                    enriched
                 }
                 is AryaResult.Failure -> {
                     val realErr = res.error.message

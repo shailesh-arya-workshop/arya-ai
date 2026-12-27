@@ -23,6 +23,7 @@ import android.provider.Settings
 import com.shailesh.aryaai.core.AryaError
 import com.shailesh.aryaai.core.AryaResult
 import com.shailesh.aryaai.core.DeviceSnapshot
+import com.shailesh.aryaai.core.FuzzyMatcher
 import com.shailesh.aryaai.security.BankingProtectionEngine
 
 data class InstalledAppInfo(
@@ -52,11 +53,10 @@ class AppDiscoveryAdapter(
     }
 
     fun findAppByNameOrPackage(query: String): InstalledAppInfo? {
-        val q = query.trim().lowercase()
         val all = listLaunchableApps(includeSystem = true)
         return all.firstOrNull { it.packageName.equals(query, ignoreCase = true) }
             ?: all.firstOrNull { it.label.equals(query, ignoreCase = true) }
-            ?: all.firstOrNull { it.label.lowercase().contains(q) }
+            ?: FuzzyMatcher.bestMatch(query, all, labelOf = { it.label }, threshold = 0.56)
     }
 
     fun openApp(appQuery: String, explicitPackage: String? = null): AryaResult<String> {
@@ -174,6 +174,22 @@ class SystemControlAdapter(private val context: Context) {
         context.startActivity(intent)
         AryaResult.Success("Opening $url")
     }.getOrElse { AryaResult.Failure(AryaError.Execution("Cannot open URL: ${it.message}", it)) }
+
+    fun openMapsSearch(query: String): AryaResult<String> = runCatching {
+        val q = Uri.encode(query.trim())
+        val mapIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).apply {
+            setPackage("com.google.android.apps.maps")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(mapIntent)
+        } catch (_: Exception) {
+            val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$q"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(fallback)
+        }
+        AryaResult.Success("Google Maps opened for '$query'.")
+    }.getOrElse { AryaResult.Failure(AryaError.Execution("Maps error: ${it.message}", it)) }
 }
 
 class CommunicationAdapter(private val context: Context) {

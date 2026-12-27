@@ -88,6 +88,7 @@ class EncryptedStorageManager(private val context: Context) {
     companion object {
         private const val FILE_NAME = "arya_encrypted_secrets"
         const val KEY_GEMINI_API = "provider_gemini_api_key"
+        const val KEY_APINEX_API = "provider_apinex_api_key"
         const val KEY_OPENAI_API = "provider_openai_api_key"
         const val KEY_GROQ_API = "provider_groq_api_key"
         const val KEY_OPENROUTER_API = "provider_openrouter_api_key"
@@ -101,6 +102,7 @@ class EncryptedStorageManager(private val context: Context) {
 
         fun keyForProvider(providerId: String): String = when (providerId.lowercase()) {
             "gemini" -> KEY_GEMINI_API
+            "apinex" -> KEY_APINEX_API
             "openai" -> KEY_OPENAI_API
             "groq" -> KEY_GROQ_API
             "openrouter" -> KEY_OPENROUTER_API

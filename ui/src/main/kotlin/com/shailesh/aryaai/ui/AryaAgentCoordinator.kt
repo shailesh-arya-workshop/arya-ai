@@ -214,7 +214,10 @@ class AryaAgentCoordinator(private val context: Context) {
         ttsEngine.stop()
         _lastUserTranscript.value = ""
         _agentState.value = AgentState.LISTENING
-        speechRecognizer.startListening(SupportedLanguage.HINGLISH) { spoken ->
+        speechRecognizer.startListening(
+            language = SupportedLanguage.HINGLISH,
+            autoRetryOnSilence = cachedSettings.continuousVoiceMode
+        ) { spoken ->
             _lastUserTranscript.value = spoken
             appScope.launch {
                 handleUserMessage(spoken, speakReply = true, fromLiveVoice = _liveVoiceOpen.value)
@@ -365,6 +368,10 @@ class AryaAgentCoordinator(private val context: Context) {
             val q = req.parameters["query"].orEmpty()
             systemControl.openWebUrl("https://www.google.com/search?q=${Uri.encode(q)}")
                 .map { ActionResult(req.actionId, true, "Google search opened for '$q'", verified = true) }
+        })
+        actionRegistry.register(RegisteredAction("maps.search", "Search/open location in Google Maps", riskLevel = ActionRiskLevel.LOW) { req ->
+            val q = req.parameters["query"].orEmpty()
+            systemControl.openMapsSearch(q).map { ActionResult(req.actionId, true, it, verified = true) }
         })
         actionRegistry.register(RegisteredAction("news.weather", "Fetch live Open-Meteo weather", listOf("INTERNET"), ActionRiskLevel.LOW) { req ->
             weatherRepo.fetchWeather().map { report ->

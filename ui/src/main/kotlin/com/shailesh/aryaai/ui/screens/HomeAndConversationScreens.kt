@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -355,14 +357,14 @@ fun LiveVoiceHudOverlay(coordinator: AryaAgentCoordinator) {
                 AnimatedVoiceOrb(
                     state = visualState,
                     audioLevel = rmsDb,
-                    size = 280.dp,
+                    size = 210.dp,
                     onTap = {
                         if (isListening) coordinator.stopVoiceCapture()
                         else coordinator.startVoiceCapture()
                     }
                 )
 
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(14.dp))
 
                 Text(
                     when (visualState) {
@@ -374,44 +376,57 @@ fun LiveVoiceHudOverlay(coordinator: AryaAgentCoordinator) {
                     },
                     color = style.primaryAccent,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
 
-                val shownUser = if (partial.isNotBlank()) partial else userTranscript
-                if (shownUser.isNotBlank()) {
+                // Scrollable transcript & FULL ARYA reply — NEVER cuts words off or clips controls!
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val shownUser = if (partial.isNotBlank()) partial else userTranscript
+                    if (shownUser.isNotBlank()) {
+                        Text(
+                            "\"$shownUser\"",
+                            color = style.textSecondary,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
                     Text(
-                        "\"$shownUser\"",
-                        color = style.textSecondary,
-                        fontSize = 15.sp,
+                        aryaReply,
+                        color = style.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        lineHeight = 23.sp
                     )
-                    Spacer(Modifier.height(10.dp))
                 }
 
-                Text(
-                    aryaReply.take(260),
-                    color = style.textPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 24.sp
-                )
-
+                // Compact single-line error/fallback pills (NO raw JSON dump!)
                 if (!speechError.isNullOrBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("Mic: $speechError", color = style.dangerColor, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(6.dp))
+                    StatusBadge("Mic: ${speechError!!.take(46)}", style.dangerColor)
                 }
                 if (!neuralErr.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Voice fallback active ($neuralErr)", color = style.warningColor, fontSize = 10.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(4.dp))
+                    StatusBadge(
+                        if (neuralErr!!.contains("429")) "Device Voice Active (TTS Quota 429)" else "Device Voice Fallback",
+                        style.warningColor
+                    )
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

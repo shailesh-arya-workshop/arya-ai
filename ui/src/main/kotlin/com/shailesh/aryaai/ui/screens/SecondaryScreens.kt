@@ -90,6 +90,30 @@ fun AutomationScreen(coordinator: AryaAgentCoordinator) {
                     AryaAccentButton("ACCESSIBILITY", onClick = { coordinator.systemControl.openAccessibilitySettings() }, modifier = Modifier.weight(1f))
                     AryaAccentButton("MORNING BRIEFING", onClick = { coordinator.scheduler.scheduleMorningBriefing(7, 0) }, modifier = Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AryaAccentButton("FLOATING ORB ON", onClick = {
+                        if (!android.provider.Settings.canDrawOverlays(context)) {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${context.packageName}")
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } else {
+                            runCatching {
+                                val cls = Class.forName("com.shailesh.aryaai.FloatingOrbService")
+                                context.startService(android.content.Intent(context, cls))
+                            }
+                        }
+                    }, modifier = Modifier.weight(1f))
+                    AryaAccentButton("FLOATING ORB OFF", isDanger = true, onClick = {
+                        runCatching {
+                            val cls = Class.forName("com.shailesh.aryaai.FloatingOrbService")
+                            context.stopService(android.content.Intent(context, cls))
+                        }
+                    }, modifier = Modifier.weight(1f))
+                }
             }
         }
         item { SectionHeader("Registered Action Engine (${actions.size} Adapters)") }
@@ -203,11 +227,13 @@ fun MemoryScreen(coordinator: AryaAgentCoordinator) {
 @Composable
 fun PluginsScreen(coordinator: AryaAgentCoordinator) {
     val style = LocalAryaStyle.current
+    val scope = rememberCoroutineScope()
     val catalog by coordinator.pluginRegistry.catalog.collectAsState()
     val installed by coordinator.pluginRegistry.installedIds.collectAsState()
     val logs by coordinator.pluginRegistry.executionLogs.collectAsState()
     var customName by remember { mutableStateOf("") }
     var customUrl by remember { mutableStateOf("") }
+    var manifestUrl by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -216,7 +242,24 @@ fun PluginsScreen(coordinator: AryaAgentCoordinator) {
     ) {
         item {
             Spacer(Modifier.height(8.dp))
-            SectionHeader("Plugin Ecosystem", "Sandboxed HTTPS adapters & OAuth connectors (no untrusted DEX)")
+            SectionHeader("Plugin Ecosystem", "Import from HTTPS URL or custom webhook (no untrusted DEX)")
+        }
+        item {
+            AryaCard {
+                Text("Import Plugin Manifest from URL", color = style.primaryAccent, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(manifestUrl, { manifestUrl = it }, label = { Text("https://raw.githubusercontent.com/.../plugin.json") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Spacer(Modifier.height(8.dp))
+                AryaAccentButton("IMPORT FROM URL", onClick = {
+                    scope.launch {
+                        val res = coordinator.pluginRegistry.importFromManifestUrl(manifestUrl)
+                        statusMsg = when (res) {
+                            is com.shailesh.aryaai.core.AryaResult.Success -> { manifestUrl = ""; "Imported '${res.data.name}' v${res.data.version}!" }
+                            is com.shailesh.aryaai.core.AryaResult.Failure -> res.error.message
+                        }
+                    }
+                }, modifier = Modifier.fillMaxWidth())
+            }
         }
         item {
             AryaCard {

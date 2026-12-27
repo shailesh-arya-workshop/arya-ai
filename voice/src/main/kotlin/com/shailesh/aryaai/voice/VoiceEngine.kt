@@ -3,6 +3,8 @@ package com.shailesh.aryaai.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -42,7 +44,11 @@ data class VoiceInfo(
  * Hinglish hints, partial results, continuous listening, and error recovery.
  */
 class SpeechRecognitionManager(private val context: Context) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    private var continuousRestart: Boolean = false
+    private var lastLang: SupportedLanguage = SupportedLanguage.HINGLISH
+    private var lastCallback: ((String) -> Unit)? = null
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -61,59 +67,102 @@ class SpeechRecognitionManager(private val context: Context) {
     fun startListening(
         language: SupportedLanguage = SupportedLanguage.HINGLISH,
         preferOffline: Boolean = false,
+        autoRetryOnSilence: Boolean = false,
         onFinalResult: (String) -> Unit
     ) {
-        if (!isAvailable()) {
-            _lastError.value = "Speech recognition service unavailable on this device."
-            return
-        }
-        stopListening()
-        _lastError.value = null
-        _partialText.value = ""
+        continuousRestart = autoRetryOnSilence
+        lastLang = language
+        lastCallback = onFinalResult
 
-        recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { _isListening.value = true }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) { _rmsDb.value = rmsdB }
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { _isListening.value = false }
-                override fun onError(error: Int) {
-                    _isListening.value = false
-                    _lastError.value = mapError(error)
-                }
-                override fun onResults(results: Bundle?) {
-                    _isListening.value = false
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    if (text.isNotBlank()) onFinalResult(text)
-                }
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    _partialText.value = partial
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-        }
+        mainHandler.post {
+            if (!isAvailable()) {
+                _lastError.value = "Speech recognition unavailable on this device."
+                return@post
+            }
+            destroyRecognizerOnly()
+            _lastError.value = null
+            _partialText.value = ""
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.localeTag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { _isListening.value = true }
+                    override fun onBeginningOfSpeech() { _isListening.value = true }
+                    override fun onRmsChanged(rmsdB: Float) { _rmsDb.value = rmsdB }
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { _isListening.value = false }
+                    override fun onError(error: Int) {
+                        _isListening.value = false
+                        val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                        if (continuousRestart && recoverable && lastCallback != null) {
+                            mainHandler.postDelayed({
+                                if (continuousRestart) {
+                                    startListening(lastLang, preferOffline, true, lastCallback!!)
+                                }
+                            }, 450L)
+                            return
+                        }
+                        _lastError.value = mapError(error)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        _isListening.value = false
+                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (text.isNotBlank()) {
+                            continuousRestart = false
+                            _lastError.value = null
+                            onFinalResult(text)
+                        } else if (continuousRestart && lastCallback != null) {
+                            mainHandler.postDelayed({
+                                if (continuousRestart) {
+                                    startListening(lastLang, preferOffline, true, lastCallback!!)
+                                }
+                            }, 400L)
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (partial.isNotBlank()) _partialText.value = partial
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.localeTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            }
+            runCatching {
+                recognizer?.startListening(intent)
+                _isListening.value = true
+            }.onFailure {
+                _isListening.value = false
+                _lastError.value = "Mic start failed: ${it.message}"
+            }
         }
-        recognizer?.startListening(intent)
     }
 
-    fun stopListening() {
+    private fun destroyRecognizerOnly() {
         runCatching {
             recognizer?.stopListening()
             recognizer?.cancel()
             recognizer?.destroy()
         }
         recognizer = null
-        _isListening.value = false
+    }
+
+    fun stopListening() {
+        continuousRestart = false
+        mainHandler.post {
+            destroyRecognizerOnly()
+            _isListening.value = false
+        }
     }
 
     private fun mapError(code: Int): String = when (code) {

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Holographic Hexagon -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,18 L85,36 L85,72 L54,90 L23,72 L23,36 Z"
+        android:strokeColor="#00F0FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+    <!-- Arc Reactor Outer Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28 A26,26 0 1,1 53.9,28"
+        android:strokeColor="#0090FF"
+        android:strokeWidth="3.2" />
+    <!-- Segmented Energy Arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,34 A20,20 0 0,1 71,44"
+        android:strokeColor="#00F0FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71,64 A20,20 0 0,1 54,74"
+        android:strokeColor="#00FFA3"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,64 A20,20 0 0,1 37,44"
+        android:strokeColor="#FFC145"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <!-- Luminous Core Triangle / 'A' Emblem -->
+    <path
+        android:fillColor="#00F0FF"
+        android:pathData="M54,39 L67,65 L61,65 L54,50 L47,65 L41,65 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,56 L58,64 L50,64 Z" />
+</vector>

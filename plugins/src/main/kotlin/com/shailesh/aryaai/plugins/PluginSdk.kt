@@ -144,6 +144,26 @@ class PluginRegistry(
         return AryaResult.Success(manifest)
     }
 
+    /**
+     * Imports a declarative JSON PluginManifest directly from a raw HTTPS URL
+     * (e.g. GitHub raw link). Never executes arbitrary DEX/APK code.
+     */
+    suspend fun importFromManifestUrl(rawHttpsUrl: String): AryaResult<PluginManifest> = withContext(Dispatchers.IO) {
+        val checkUrl = InputValidator.validateHttpsEndpoint(rawHttpsUrl)
+        if (checkUrl is AryaResult.Failure) return@withContext checkUrl
+        val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+        runCatching {
+            val req = Request.Builder().url(rawHttpsUrl.trim()).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext AryaResult.Failure(AryaError.Network("Manifest HTTP ${resp.code}"))
+                val jsonText = resp.body?.string().orEmpty()
+                val manifest = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                    .decodeFromString<PluginManifest>(jsonText)
+                installCustom(manifest)
+            }
+        }.getOrElse { AryaResult.Failure(AryaError.Validation("Invalid plugin manifest URL/JSON: ${it.message}")) }
+    }
+
     fun installFromCatalog(pluginId: String): AryaResult<Unit> {
         val item = _catalog.value.firstOrNull { it.id == pluginId }
             ?: return AryaResult.Failure(AryaError.NotFound("Plugin not found: $pluginId"))

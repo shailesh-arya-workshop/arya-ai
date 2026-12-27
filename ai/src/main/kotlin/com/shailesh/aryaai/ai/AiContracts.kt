@@ -44,7 +44,16 @@ object AiProviderCatalog {
             defaultModel = "gemini-2.5-flash",
             fallbackModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash"),
             isGemini = true,
-            docsHint = "Free key at aistudio.google.com • Also powers Human Neural Voice!"
+            docsHint = "Free key at aistudio.google.com • Powers Vision + Neural Voice!"
+        ),
+        ProviderPreset(
+            id = "apinex",
+            displayName = "APInex (Free Models)",
+            shortBadge = "APINEX",
+            baseUrl = "https://api.apinex.bond/v1",
+            defaultModel = "apinex-openai/gpt-6.1-sol",
+            fallbackModels = listOf("apinex-openai/gpt-6.1-sol"),
+            docsHint = "Free & fast models at apinex.bond/models?provider=Free (sk-apx...)"
         ),
         ProviderPreset(
             id = "openai",
@@ -151,12 +160,21 @@ data class AiCompletionRequest(
 ) {
     companion object {
         const val DEFAULT_SYSTEM_PROMPT =
-            "Tum ARYA AI ho — Shailesh Arya ji ka ultra-smart, friendly, human-like personal Android AI assistant (bilkul J.A.R.V.I.S. jaisa warm, confident aur sharp). " +
-                "Hamesha natural insaan ki tarah baat karo, command-bot ya robotic textbook ki tarah bilkul nahi. " +
-                "User Hindi, English ya Hinglish mein baat kare to usi natural andaaz mein jawab do — jaise 'Ji Sir, main bilkul badhiya hoon! Aap kaise ho, aaj kya help karoon?'. " +
-                "Jawab crisp, warm, natural aur conversational rakho (voice ke liye easy-to-speak). " +
-                "Never say 'As an AI language model'. Never invent phone actions that were not executed. " +
-                "Strictly refuse banking app access, UPI PINs, OTPs, or financial transactions for safety."
+            "Tum ARYA AI ho — Shailesh Arya ji ka ultra-smart, loyal, natural insaan jaisa personal Android AI assistant (bilkul J.A.R.V.I.S. jaisa warm, witty aur sharp). " +
+                "Hamesha natural insaan ki tarah baat karo, robotic command-bot ki tarah nahi. Reply short, warm, natural Hindi/Hinglish mein do taaki voice mein sunna accha lage. " +
+                "Jab user koi phone action maange to apne jawab ke bilkul end mein hidden tag zaroor lagao (user ko tag explain mat karo):\n" +
+                "- App kholna: [[ACTION:app.open|app=AppName]]\n" +
+                "- Google Maps location/search: [[ACTION:maps.search|query=Patna]]\n" +
+                "- YouTube video/song search: [[ACTION:media.youtube.search|query=...]]\n" +
+                "- Torch ON/OFF: [[ACTION:system.flashlight|enabled=true]] ya false\n" +
+                "- Volume: [[ACTION:system.volume.media|direction=up]] ya down ya mute\n" +
+                "- Google search: [[ACTION:web.search|query=...]]\n" +
+                "- WhatsApp message draft/open: [[ACTION:comms.message.draft|contact=Name|text=...]]\n" +
+                "- Home/Back/Recents: [[ACTION:system.nav.home]] / [[ACTION:system.nav.back]] / [[ACTION:system.nav.recents]]\n" +
+                "- Phone status: [[ACTION:device.status]]\n" +
+                "- Weather: [[ACTION:news.weather]] | News: [[ACTION:news.briefing|category=bihar]]\n" +
+                "Never say 'As an AI language model' or give long security lectures for normal apps like Maps/YouTube/WhatsApp. " +
+                "Sirf banking apps, UPI PINs, OTPs, aur financial payments ko strictly refuse karo."
     }
 }
 
