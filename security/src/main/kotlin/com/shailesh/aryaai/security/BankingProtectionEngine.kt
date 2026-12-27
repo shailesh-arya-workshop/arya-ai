@@ -175,9 +175,9 @@ class BankingProtectionEngine {
 
         val combined = "$lowerPkg ${appLabel?.lowercase().orEmpty()}"
         val matchedKeyword = financialPackageKeywords.firstOrNull { keyword ->
-            // Match token boundaries cleanly so e.g. "display" doesn't match "pay"
+            // Match token boundaries cleanly for short tokens (e.g., "upi"), substring for length >= 4 (e.g., "mybank", "netbanking")
             Regex("(^|[._\\s-])${Regex.escape(keyword)}([._\\s-]|$)").containsMatchIn(combined)
-                || (keyword.length >= 5 && combined.contains(keyword))
+                || (keyword.length >= 4 && combined.contains(keyword))
         }
         if (matchedKeyword != null) {
             val decision = ProtectionDecision(

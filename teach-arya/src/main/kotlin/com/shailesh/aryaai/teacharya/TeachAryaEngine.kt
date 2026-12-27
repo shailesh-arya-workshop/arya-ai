@@ -73,7 +73,7 @@ class TeachAryaEngine(
 
     fun parseNaturalExplanation(name: String, explanation: String): ParsedTeachingDraft {
         val rawClauses = explanation
-            .split(Regex("(?i)\\b(aur phir|uske baad|phir|then|and then|next|after that)\\b|[,;\\n]+"))
+            .split(Regex("(?i)\\b(aur phir|uske baad|phir|and then|after that|then|next|aur|and)\\b|[,;\\n]+"))
             .map { it.trim() }
             .filter { it.length >= 3 }
 
