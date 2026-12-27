@@ -18,7 +18,7 @@ android {
 dependencies {
     api(project(":core"))
     implementation(project(":security"))
-    implementation(libs.okhttp)
+    api(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
