@@ -311,15 +311,19 @@ fun LiveVoiceHudOverlay(coordinator: AryaAgentCoordinator) {
     val rmsDb by coordinator.speechRecognizer.rmsDb.collectAsState()
     val speechError by coordinator.speechRecognizer.lastError.collectAsState()
     val neuralSpeaking by coordinator.neuralTts.isSpeaking.collectAsState()
+    val sarvamSpeaking by coordinator.sarvamTts.isSpeaking.collectAsState()
+    val deviceTtsSpeaking by coordinator.ttsEngine.isSpeaking.collectAsState()
     val neuralErr by coordinator.neuralTts.lastError.collectAsState()
     val userTranscript by coordinator.lastUserTranscript.collectAsState()
     val aryaReply by coordinator.lastAryaReply.collectAsState()
     val settings by coordinator.settingsRepo.settingsFlow.collectAsState(initial = UserSettings())
     val scope = rememberCoroutineScope()
+    val isAnySpeaking = neuralSpeaking || sarvamSpeaking || deviceTtsSpeaking
+    val hasSarvamKey = coordinator.encryptedStorage.hasSecret(com.shailesh.aryaai.security.EncryptedStorageManager.KEY_SARVAM_API)
 
     val visualState = when {
         isListening -> AgentState.LISTENING
-        neuralSpeaking -> AgentState.SPEAKING
+        isAnySpeaking -> AgentState.SPEAKING
         else -> state
     }
 
@@ -344,33 +348,48 @@ fun LiveVoiceHudOverlay(coordinator: AryaAgentCoordinator) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     StatusBadge(
-                        "${settings.aiProviderId.uppercase()} · ${if (settings.useNeuralGeminiVoice) settings.geminiVoiceName.uppercase() else "TTS"}",
+                        "${settings.aiProviderId.uppercase()} · ${
+                            if (hasSarvamKey) settings.sarvamSpeakerName.uppercase()
+                            else if (settings.useNeuralGeminiVoice) settings.geminiVoiceName.uppercase()
+                            else "VOICE"
+                        }",
                         style.primaryAccent
                     )
-                    IconButton(onClick = { coordinator.closeLiveVoice() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = style.textPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StatusBadge(
+                            if (settings.voiceOnlyMode) "SHOW TEXT" else "VOICE ONLY",
+                            style.secondaryAccent
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(onClick = { scope.launch { coordinator.settingsRepo.setVoiceOnlyMode(!settings.voiceOnlyMode) } }) {
+                            Icon(Icons.Default.GraphicEq, contentDescription = "Toggle text", tint = style.secondaryAccent)
+                        }
+                        IconButton(onClick = { coordinator.closeLiveVoice() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = style.textPrimary)
+                        }
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(if (settings.voiceOnlyMode) 1f else 0.3f))
 
+                // Barge-In enabled: tapping orb while speaking interrupts ARYA instantly and listens!
                 AnimatedVoiceOrb(
                     state = visualState,
                     audioLevel = rmsDb,
-                    size = 210.dp,
+                    size = if (settings.voiceOnlyMode) 288.dp else 196.dp,
                     onTap = {
                         if (isListening) coordinator.stopVoiceCapture()
                         else coordinator.startVoiceCapture()
                     }
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
 
                 Text(
                     when (visualState) {
                         AgentState.LISTENING -> "SUN RAHA HOON..."
                         AgentState.THINKING -> "SOCH RAHA HOON..."
-                        AgentState.SPEAKING -> "BOL RAHA HOON..."
+                        AgentState.SPEAKING -> "BOL RAHA HOON (TAP TO INTERRUPT)"
                         AgentState.EMERGENCY_STOPPED -> "STOPPED"
                         else -> "TAP ORB TO SPEAK"
                     },
@@ -378,39 +397,42 @@ fun LiveVoiceHudOverlay(coordinator: AryaAgentCoordinator) {
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
+                    letterSpacing = 1.6.sp
                 )
 
-                Spacer(Modifier.height(10.dp))
+                if (!settings.voiceOnlyMode) {
+                    Spacer(Modifier.height(12.dp))
+                    // Optional scrollable text view (hidden in default Voice-Only Call Mode!)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val shownUser = if (partial.isNotBlank()) partial else userTranscript
+                        if (shownUser.isNotBlank()) {
+                            Text(
+                                "\"$shownUser\"",
+                                color = style.textSecondary,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
 
-                // Scrollable transcript & FULL ARYA reply — NEVER cuts words off or clips controls!
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val shownUser = if (partial.isNotBlank()) partial else userTranscript
-                    if (shownUser.isNotBlank()) {
                         Text(
-                            "\"$shownUser\"",
-                            color = style.textSecondary,
-                            fontSize = 14.sp,
+                            aryaReply,
+                            color = style.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            lineHeight = 22.sp
                         )
-                        Spacer(Modifier.height(8.dp))
                     }
-
-                    Text(
-                        aryaReply,
-                        color = style.textPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 23.sp
-                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
 
                 // Compact single-line error/fallback pills (NO raw JSON dump!)

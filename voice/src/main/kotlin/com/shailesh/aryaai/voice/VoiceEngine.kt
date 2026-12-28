@@ -92,15 +92,17 @@ class SpeechRecognitionManager(private val context: Context) {
                     override fun onEndOfSpeech() { _isListening.value = false }
                     override fun onError(error: Int) {
                         _isListening.value = false
+                        // Include Android 12-15 ERROR_SERVER_DISCONNECTED (11) for rock-solid phone-call recovery!
                         val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
                             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                            error == 11 // ERROR_SERVER_DISCONNECTED
                         if (continuousRestart && recoverable && lastCallback != null) {
                             mainHandler.postDelayed({
                                 if (continuousRestart) {
                                     startListening(lastLang, preferOffline, true, lastCallback!!)
                                 }
-                            }, 450L)
+                            }, if (error == 11) 650L else 350L)
                             return
                         }
                         _lastError.value = mapError(error)
@@ -172,7 +174,9 @@ class SpeechRecognitionManager(private val context: Context) {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during recognition."
         SpeechRecognizer.ERROR_NO_MATCH -> "Kuchh saaf sunai nahi diya, dobara boliye."
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy, try again."
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected."
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Awaaz nahi mili, tap karke bolo."
+        11 -> "Speech service reconnect ho rahi hai..."
+        12, 13 -> "Selected voice language pack unavailable."
         else -> "Speech error ($code)"
     }
 }
@@ -195,6 +199,7 @@ class TtsEngineManager(context: Context) {
     private var currentSpeed = 1.0f
     private var currentPitch = 1.0f
     private var currentVolume = 1.0f
+    private val completionCallbacks = mutableMapOf<String, () -> Unit>()
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
@@ -202,9 +207,15 @@ class TtsEngineManager(context: Context) {
                 _isReady.value = true
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { _isSpeaking.value = true }
-                    override fun onDone(utteranceId: String?) { _isSpeaking.value = false }
+                    override fun onDone(utteranceId: String?) {
+                        _isSpeaking.value = false
+                        utteranceId?.let { completionCallbacks.remove(it)?.invoke() }
+                    }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { _isSpeaking.value = false }
+                    override fun onError(utteranceId: String?) {
+                        _isSpeaking.value = false
+                        utteranceId?.let { completionCallbacks.remove(it)?.invoke() }
+                    }
                 })
                 refreshVoices()
             }
@@ -238,16 +249,28 @@ class TtsEngineManager(context: Context) {
         }
     }
 
-    fun speak(text: String, language: SupportedLanguage = LanguageDetector.detect(text), flush: Boolean = true) {
-        if (!_isReady.value || text.isBlank()) return
+    fun speak(
+        text: String,
+        language: SupportedLanguage = LanguageDetector.detect(text),
+        flush: Boolean = true,
+        onCompleted: (() -> Unit)? = null
+    ) {
+        val clean = SarvamBulbulTtsPlayer.sanitizeForSpeech(text)
+        if (!_isReady.value || clean.isBlank()) {
+            onCompleted?.invoke()
+            return
+        }
         val locale = if (language == SupportedLanguage.ENGLISH) Locale("en", "IN") else Locale("hi", "IN")
         tts?.language = locale
+        val uttId = "utt_${UUID.randomUUID()}"
+        if (onCompleted != null) completionCallbacks[uttId] = onCompleted
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentVolume) }
         val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        tts?.speak(text, mode, params, "utt_${UUID.randomUUID()}")
+        tts?.speak(clean, mode, params, uttId)
     }
 
     fun stop() {
+        completionCallbacks.clear()
         tts?.stop()
         _isSpeaking.value = false
     }

@@ -235,19 +235,44 @@ class CommunicationAdapter(private val context: Context) {
     }.getOrElse { AryaResult.Failure(AryaError.Execution("SMS draft failed: ${it.message}", it)) }
 
     fun draftWhatsAppMessage(phoneDigits: String?, message: String): AryaResult<String> = runCatching {
-        val encoded = Uri.encode(message)
-        val uri = if (!phoneDigits.isNullOrBlank()) {
-            Uri.parse("https://wa.me/${phoneDigits.filter { it.isDigit() }}?text=$encoded")
-        } else {
-            Uri.parse("https://api.whatsapp.com/send?text=$encoded")
+        val cleanDigits = phoneDigits?.filter { it.isDigit() }.orEmpty()
+        val normalizedPhone = when {
+            cleanDigits.length == 10 -> "91$cleanDigits" // Default India country code
+            cleanDigits.length > 10 -> cleanDigits
+            else -> ""
         }
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            setPackage("com.whatsapp")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = when {
+            normalizedPhone.isNotEmpty() -> {
+                Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://wa.me/$normalizedPhone?text=${Uri.encode(message)}")
+                ).apply {
+                    setPackage("com.whatsapp")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            message.isNotBlank() -> {
+                // Native WhatsApp Share Intent avoids "Couldn't open this chat link" error 100%!
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, message)
+                    setPackage("com.whatsapp")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            else -> {
+                context.packageManager.getLaunchIntentForPackage("com.whatsapp")
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ?: return AryaResult.Failure(AryaError.NotFound("WhatsApp device par nahi mila."))
+            }
         }
         context.startActivity(intent)
-        AryaResult.Success("WhatsApp draft opened for review.")
-    }.getOrElse { AryaResult.Failure(AryaError.Execution("WhatsApp not available or failed: ${it.message}", it)) }
+        AryaResult.Success(
+            if (normalizedPhone.isNotEmpty()) "WhatsApp chat khol diya!"
+            else if (message.isNotBlank()) "WhatsApp contact picker mein message bhar diya — sirf contact tap karke send dabao!"
+            else "WhatsApp open ho gaya!"
+        )
+    }.getOrElse { AryaResult.Failure(AryaError.Execution("WhatsApp open failed: ${it.message}", it)) }
 
     fun draftEmail(to: String, subject: String, body: String): AryaResult<String> = runCatching {
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {

@@ -274,6 +274,34 @@ fun AiProvidersScreen(coordinator: AryaAgentCoordinator) {
             }
         }
 
+        // India's Sarvam AI Bulbul v3 Realistic Human Voice Card
+        item {
+            AryaCard {
+                Text("Sarvam AI Bulbul v3 (Best Indian Voice!)", color = style.primaryAccent, fontWeight = FontWeight.Bold)
+                Text("Uses your SARVAM key for ultra-realistic Hindi/Hinglish human voice!", color = style.textSecondary, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.shailesh.aryaai.voice.SarvamBulbulVoices.all.forEach { v ->
+                        FilterChip(
+                            selected = settings.sarvamSpeakerName == v.id,
+                            onClick = { scope.launch { coordinator.settingsRepo.setSarvamSpeaker(v.id) } },
+                            label = { Text("${v.id.replaceFirstChar { it.uppercase() }} (${v.gender})", fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                AryaAccentButton(
+                    text = "TEST SARVAM VOICE (${settings.sarvamSpeakerName.uppercase()})",
+                    onClick = {
+                        scope.launch {
+                            coordinator.speakSmart("Namaste Shailesh ji! Main ARYA hoon, Sarvam AI Bulbul awaaz ke saath. Bataiye, aaj kya madad karoon?")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         // Human Neural Voice (Gemini Native TTS) Quick Card
         item {
             AryaCard {

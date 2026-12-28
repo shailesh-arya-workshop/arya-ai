@@ -31,6 +31,7 @@ class FloatingOrbService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instanceRef = this
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
@@ -112,13 +113,21 @@ class FloatingOrbService : Service() {
     override fun onDestroy() {
         bubbleView?.let { runCatching { windowManager?.removeView(it) } }
         bubbleView = null
+        instanceRef = null
         _isActive.value = false
         super.onDestroy()
     }
 
     companion object {
+        @Volatile
+        private var instanceRef: FloatingOrbService? = null
+
         private val _isActive = MutableStateFlow(false)
         val isActive: StateFlow<Boolean> = _isActive.asStateFlow()
+
+        fun setVisible(visible: Boolean) {
+            instanceRef?.bubbleView?.visibility = if (visible) View.VISIBLE else View.GONE
+        }
 
         fun start(context: Context) {
             context.startService(Intent(context, FloatingOrbService::class.java))

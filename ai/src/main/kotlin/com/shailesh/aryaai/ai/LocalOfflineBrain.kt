@@ -24,16 +24,27 @@ class LocalOfflineBrain(
 
     private val knownAppAliases = linkedMapOf(
         "whatsapp" to ("com.whatsapp" to "WhatsApp"),
+        "व्हाट्सऐप" to ("com.whatsapp" to "WhatsApp"),
+        "व्हाट्सएप" to ("com.whatsapp" to "WhatsApp"),
+        "वॉट्सऐप" to ("com.whatsapp" to "WhatsApp"),
+        "watsp" to ("com.whatsapp" to "WhatsApp"),
         "instagram" to ("com.instagram.android" to "Instagram"),
+        "इंस्टाग्राम" to ("com.instagram.android" to "Instagram"),
+        "इंस्टा" to ("com.instagram.android" to "Instagram"),
         "insta" to ("com.instagram.android" to "Instagram"),
         "youtube" to ("com.google.android.youtube" to "YouTube"),
+        "यूट्यूब" to ("com.google.android.youtube" to "YouTube"),
         "yt" to ("com.google.android.youtube" to "YouTube"),
         "chrome" to ("com.android.chrome" to "Chrome"),
+        "क्रोम" to ("com.android.chrome" to "Chrome"),
         "browser" to ("com.android.chrome" to "Chrome"),
         "calculator" to ("com.android.calculator2" to "Calculator"),
+        "कैलकुलेटर" to ("com.android.calculator2" to "Calculator"),
         "calc" to ("com.android.calculator2" to "Calculator"),
         "camera" to ("android.media.action.IMAGE_CAPTURE" to "Camera"),
+        "कैमरा" to ("android.media.action.IMAGE_CAPTURE" to "Camera"),
         "gallery" to ("gallery" to "Gallery"),
+        "गैलरी" to ("gallery" to "Gallery"),
         "photos" to ("com.google.android.apps.photos" to "Photos"),
         "file manager" to ("files" to "File Manager"),
         "files" to ("files" to "Files"),
@@ -46,8 +57,14 @@ class LocalOfflineBrain(
         "alarm" to ("clock" to "Clock"),
         "calendar" to ("calendar" to "Calendar"),
         "maps" to ("com.google.android.apps.maps" to "Maps"),
+        "google map" to ("com.google.android.apps.maps" to "Maps"),
+        "मैप्स" to ("com.google.android.apps.maps" to "Maps"),
+        "मैप" to ("com.google.android.apps.maps" to "Maps"),
         "play store" to ("com.android.vending" to "Play Store"),
-        "settings" to ("settings" to "Settings")
+        "प्ले स्टोर" to ("com.android.vending" to "Play Store"),
+        "settings" to ("settings" to "Settings"),
+        "सेटिंग्स" to ("settings" to "Settings"),
+        "सेटिंग" to ("settings" to "Settings")
     )
 
     override suspend fun complete(request: AiCompletionRequest): AryaResult<AiCompletionResult> {
@@ -201,26 +218,26 @@ class LocalOfflineBrain(
     ): Triple<ActionRequest?, String, String> {
         val lower = clause.lowercase()
 
-        // Weather / Mausam
-        if (lower.contains("mausam") || lower.contains("weather") || lower.contains("barish") || lower.contains("temperature")) {
-            return Triple(ActionRequest("news.weather", userUtterance = clause), "Ji, aaj ka mausam check kar raha hoon.", "weather")
+        // Weather / Mausam (English + Hinglish + Devanagari!)
+        if (listOf("mausam", "weather", "barish", "temperature", "मौसम", "तापमान", "बारिश", "गर्मी", "ठंड").any { lower.contains(it) }) {
+            return Triple(ActionRequest("news.weather", userUtterance = clause), "Ji Sir, abhi live mausam check kar raha hoon.", "weather")
         }
 
         // News / Morning Briefing
-        if (lower.contains("briefing") || lower.contains("morning") || lower.contains("news") || lower.contains("khabar") || lower.contains("samachar")) {
+        if (listOf("briefing", "morning", "news", "khabar", "samachar", "न्यूज़", "न्यूज", "खबर", "खबरें", "समाचार").any { lower.contains(it) }) {
             val cat = when {
-                lower.contains("bihar") -> "bihar"
-                lower.contains("tech") -> "technology"
-                lower.contains("sport") || lower.contains("cricket") -> "sports"
-                lower.contains("education") || lower.contains("shiksha") -> "education"
+                lower.contains("bihar") || lower.contains("बिहार") -> "bihar"
+                lower.contains("tech") || lower.contains("टेक") -> "technology"
+                lower.contains("sport") || lower.contains("cricket") || lower.contains("क्रिकेट") -> "sports"
+                lower.contains("education") || lower.contains("shiksha") || lower.contains("शिक्षा") -> "education"
                 else -> "india"
             }
-            return Triple(ActionRequest("news.briefing", mapOf("category" to cat), userUtterance = clause), "Ji, latest $cat news aur briefing nikal raha hoon.", "news")
+            return Triple(ActionRequest("news.briefing", mapOf("category" to cat), userUtterance = clause), "Ji Sir, latest $cat news nikal raha hoon.", "news")
         }
 
         // Flashlight
-        if (lower.contains("torch") || lower.contains("flashlight") || lower.contains("flash")) {
-            val off = lower.contains("band") || lower.contains("off")
+        if (listOf("torch", "flashlight", "flash", "टॉर्च", "फ्लैशलाइट", "फ्लैश", "लाइट जला").any { lower.contains(it) }) {
+            val off = listOf("band", "off", "बंद").any { lower.contains(it) }
             return Triple(
                 ActionRequest("system.flashlight", mapOf("enabled" to (!off).toString()), userUtterance = clause),
                 if (off) "Torch band kar raha hoon." else "Torch jala raha hoon.",
@@ -229,9 +246,9 @@ class LocalOfflineBrain(
         }
 
         // Volume
-        if (lower.contains("awaaz") || lower.contains("volume") || lower.contains("sound")) {
-            val down = lower.contains("kam") || lower.contains("down") || lower.contains("low") || lower.contains("dhimi")
-            val mute = lower.contains("mute") || lower.contains("silent")
+        if (listOf("awaaz", "volume", "sound", "आवाज़", "आवाज", "वॉल्यूम", "साउंड").any { lower.contains(it) }) {
+            val down = listOf("kam", "down", "low", "dhimi", "कम", "धीमा", "धीमी").any { lower.contains(it) }
+            val mute = listOf("mute", "silent", "म्यूट", "साइलेंट").any { lower.contains(it) }
             val dir = when {
                 mute -> "mute"
                 down -> "down"
@@ -239,19 +256,19 @@ class LocalOfflineBrain(
             }
             return Triple(
                 ActionRequest("system.volume.media", mapOf("direction" to dir), userUtterance = clause),
-                "Ji, awaaz $dir kar raha hoon.",
+                "Ji Sir, awaaz $dir kar raha hoon.",
                 "volume"
             )
         }
 
         // Media controls
-        if (lower.contains("agla gaana") || lower.contains("next song") || lower.contains("next video")) {
+        if (listOf("agla gaana", "next song", "next video", "अगला गाना", "अगला वीडियो").any { lower.contains(it) }) {
             return Triple(ActionRequest("media.next", userUtterance = clause), "Agla track chala raha hoon.", "media_next")
         }
-        if (lower.contains("pichhla gaana") || lower.contains("previous song")) {
+        if (listOf("pichhla gaana", "previous song", "पिछला गाना").any { lower.contains(it) }) {
             return Triple(ActionRequest("media.previous", userUtterance = clause), "Pichhla track chala raha hoon.", "media_prev")
         }
-        if (lower.contains("pause") || lower.contains("roko")) {
+        if (listOf("pause", "roko", "रोको", "पॉज").any { lower.contains(it) }) {
             return Triple(ActionRequest("media.pause_resume", userUtterance = clause), "Media pause/resume kar raha hoon.", "media_toggle")
         }
         if (lower.contains("favourite gaana") || lower.contains("favorite song")) {
@@ -264,8 +281,8 @@ class LocalOfflineBrain(
         }
 
         // Device info
-        if (lower.contains("battery") || lower.contains("charge") || lower.contains("ram") || lower.contains("storage")) {
-            return Triple(ActionRequest("device.status", userUtterance = clause), "Device status check kar raha hoon.", "device_status")
+        if (listOf("battery", "charge", "ram", "storage", "बैटरी", "चार्ज", "रैम", "स्टोरेज").any { lower.contains(it) }) {
+            return Triple(ActionRequest("device.status", userUtterance = clause), "Phone ka status check kar raha hoon.", "device_status")
         }
 
         // Navigation
@@ -362,22 +379,22 @@ class LocalOfflineBrain(
             }
         }
 
-        // Open known apps
-        if (lower.contains("khol") || lower.contains("open") || lower.contains("launch") || lower.contains("start")) {
+        // Open known apps (English + Hinglish + Devanagari Hindi!)
+        if (listOf("khol", "open", "launch", "start", "खोल", "ओपन", "चलाओ").any { lower.contains(it) }) {
             for ((alias, pair) in knownAppAliases) {
                 if (lower.contains(alias)) {
                     return Triple(
                         ActionRequest("app.open", mapOf("app" to pair.second, "package" to pair.first), targetPackage = pair.first.takeIf { it.contains('.') }, userUtterance = clause),
-                        "Ji, ${pair.second} khol raha hoon.",
+                        "Ji Sir, ${pair.second} khol raha hoon.",
                         "open_app"
                     )
                 }
             }
-            val guessed = clause.replace(Regex("(?i)(kholo|kholna|khol|open|launch|start|zara|app|mera)"), "").trim()
+            val guessed = clause.replace(Regex("(?i)(kholo|kholna|khol|open|launch|start|zara|app|mera|खोलो|खोलना|खोल|ओपन|ऐप|जरा|मेरा)"), "").trim()
             if (guessed.isNotBlank()) {
                 return Triple(
                     ActionRequest("app.open", mapOf("app" to guessed), userUtterance = clause),
-                    "Ji, $guessed kholne ki koshish kar raha hoon.",
+                    "Ji Sir, $guessed khol raha hoon.",
                     "open_app"
                 )
             }

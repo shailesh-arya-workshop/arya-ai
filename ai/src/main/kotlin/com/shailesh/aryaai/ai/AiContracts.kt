@@ -47,6 +47,15 @@ object AiProviderCatalog {
             docsHint = "Free key at aistudio.google.com • Powers Vision + Neural Voice!"
         ),
         ProviderPreset(
+            id = "sarvam",
+            displayName = "Sarvam AI (India — Best Hindi!)",
+            shortBadge = "SARVAM",
+            baseUrl = "https://api.sarvam.ai/v1",
+            defaultModel = "sarvam-105b-conversations",
+            fallbackModels = listOf("sarvam-105b-conversations", "sarvam-105b"),
+            docsHint = "India's #1 Hindi/Hinglish LLM + Bulbul v3 realistic human voice! (dashboard.sarvam.ai)"
+        ),
+        ProviderPreset(
             id = "apinex",
             displayName = "APInex (Free Models)",
             shortBadge = "APINEX",

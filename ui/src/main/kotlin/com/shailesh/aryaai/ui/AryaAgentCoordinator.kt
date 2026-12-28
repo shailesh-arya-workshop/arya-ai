@@ -14,6 +14,7 @@ import com.shailesh.aryaai.ai.ConversationContext
 import com.shailesh.aryaai.ai.GeminiProvider
 import com.shailesh.aryaai.ai.LocalOfflineBrain
 import com.shailesh.aryaai.ai.OpenAiCompatibleProvider
+import com.shailesh.aryaai.ai.SarvamAiProvider
 import com.shailesh.aryaai.androidcontrol.AppDiscoveryAdapter
 import com.shailesh.aryaai.androidcontrol.CommunicationAdapter
 import com.shailesh.aryaai.androidcontrol.DeviceIntelligenceAdapter
@@ -56,6 +57,7 @@ import com.shailesh.aryaai.settings.UserSettings
 import com.shailesh.aryaai.settings.UserSettingsRepository
 import com.shailesh.aryaai.teacharya.TeachAryaEngine
 import com.shailesh.aryaai.voice.GeminiNeuralTtsPlayer
+import com.shailesh.aryaai.voice.SarvamBulbulTtsPlayer
 import com.shailesh.aryaai.voice.SpeechRecognitionManager
 import com.shailesh.aryaai.voice.TtsEngineManager
 import com.shailesh.aryaai.voicestudio.VoiceStudioManager
@@ -109,6 +111,7 @@ class AryaAgentCoordinator(private val context: Context) {
     val speechRecognizer = SpeechRecognitionManager(context)
     val ttsEngine = TtsEngineManager(context)
     val neuralTts = GeminiNeuralTtsPlayer()
+    val sarvamTts = SarvamBulbulTtsPlayer(context)
     val voiceStudio = VoiceStudioManager(ttsEngine)
 
     val actionRegistry = ActionRegistry()
@@ -124,9 +127,10 @@ class AryaAgentCoordinator(private val context: Context) {
         localBrain = localBrain,
         providers = buildMap {
             put("gemini", GeminiProvider(encryptedStorage, modelProvider = { cachedSettings.selectedModel.ifBlank { "gemini-2.5-flash" } }))
+            put("sarvam", SarvamAiProvider(encryptedStorage, modelProvider = { cachedSettings.selectedModel.ifBlank { "sarvam-105b-conversations" } }))
             put("anthropic", AnthropicProvider(encryptedStorage, modelProvider = { cachedSettings.selectedModel.ifBlank { "claude-3-5-sonnet-latest" } }))
             AiProviderCatalog.presets
-                .filter { !it.isGemini && !it.isAnthropic }
+                .filter { !it.isGemini && !it.isAnthropic && it.id != "sarvam" }
                 .forEach { preset ->
                     put(
                         preset.id,
@@ -198,6 +202,7 @@ class AryaAgentCoordinator(private val context: Context) {
     fun closeLiveVoice() {
         _liveVoiceOpen.value = false
         speechRecognizer.stopListening()
+        sarvamTts.stop()
         neuralTts.stop()
         ttsEngine.stop()
         if (_agentState.value != AgentState.EMERGENCY_STOPPED) {
@@ -210,6 +215,7 @@ class AryaAgentCoordinator(private val context: Context) {
             _lastTaskLabel.value = "Emergency stop active. Resume first."
             return
         }
+        sarvamTts.stop()
         neuralTts.stop()
         ttsEngine.stop()
         _lastUserTranscript.value = ""
@@ -271,17 +277,25 @@ class AryaAgentCoordinator(private val context: Context) {
         return provider.testConnection()
     }
 
+    /**
+     * Speaks naturally using priority chain:
+     * 1. Sarvam AI Bulbul v3 (India's #1 realistic Hindi/Hinglish voice — if Sarvam key saved!)
+     * 2. Gemini Native Neural TTS (if Gemini key saved & not in 429 cooldown)
+     * 3. High-quality Android Device TTS with reliable completion callback for phone-call loop!
+     */
     suspend fun speakSmart(text: String, language: SupportedLanguage = SupportedLanguage.HINGLISH, onDone: (() -> Unit)? = null) {
         val settings = settingsRepo.settingsFlow.first()
+        val sarvamKey = encryptedStorage.getSecret(EncryptedStorageManager.KEY_SARVAM_API)?.trim()
         val geminiKey = encryptedStorage.getSecret(EncryptedStorageManager.KEY_GEMINI_API)?.trim()
         _agentState.value = AgentState.SPEAKING
 
-        if (settings.useNeuralGeminiVoice && !geminiKey.isNullOrBlank()) {
-            val res = neuralTts.speak(
+        // 1. Sarvam AI Bulbul v3 (best realistic Indian Hindi/Hinglish voice!)
+        if (!sarvamKey.isNullOrBlank()) {
+            val res = sarvamTts.speak(
                 text = text,
-                apiKey = geminiKey,
-                voiceName = settings.geminiVoiceName,
-                styleInstruction = "Speak like ARYA AI (warm, natural, human Hindi/Hinglish voice like a caring smart companion).",
+                apiKey = sarvamKey,
+                speaker = settings.sarvamSpeakerName,
+                language = language,
                 onCompleted = {
                     if (_agentState.value == AgentState.SPEAKING) _agentState.value = AgentState.IDLE
                     onDone?.invoke()
@@ -290,11 +304,27 @@ class AryaAgentCoordinator(private val context: Context) {
             if (res is AryaResult.Success) return
         }
 
-        // Graceful fallback to best Android TTS voice
+        // 2. Gemini Native Neural TTS
+        if (settings.useNeuralGeminiVoice && !geminiKey.isNullOrBlank() && !neuralTts.isInQuotaCooldown()) {
+            val res = neuralTts.speak(
+                text = text,
+                apiKey = geminiKey,
+                voiceName = settings.geminiVoiceName,
+                styleInstruction = "Speak warmly like a natural human friend in Hindi/Hinglish.",
+                onCompleted = {
+                    if (_agentState.value == AgentState.SPEAKING) _agentState.value = AgentState.IDLE
+                    onDone?.invoke()
+                }
+            )
+            if (res is AryaResult.Success) return
+        }
+
+        // 3. Android Device TTS fallback WITH real completion callback so Hands-Free loop keeps flowing!
         ttsEngine.configure(settings.voiceSpeed, settings.voicePitch, settings.voiceVolume, settings.selectedVoiceId.ifBlank { null })
-        ttsEngine.speak(text, language)
-        _agentState.value = AgentState.IDLE
-        onDone?.invoke()
+        ttsEngine.speak(text, language, flush = true) {
+            if (_agentState.value == AgentState.SPEAKING) _agentState.value = AgentState.IDLE
+            onDone?.invoke()
+        }
     }
 
     private fun registerAllActions() {
@@ -361,7 +391,12 @@ class AryaAgentCoordinator(private val context: Context) {
         })
         actionRegistry.register(RegisteredAction("comms.message.draft", "Prepare WhatsApp/SMS message draft", listOf("READ_CONTACTS"), ActionRiskLevel.HIGH) { req ->
             val body = req.parameters["text"].orEmpty()
-            commsAdapter.draftWhatsAppMessage(req.parameters["phone"], body)
+            val contactName = req.parameters["contact"].orEmpty()
+            var phone = req.parameters["phone"]
+            if (phone.isNullOrBlank() && contactName.isNotBlank()) {
+                phone = commsAdapter.searchContacts(contactName).firstOrNull()?.phoneNumber
+            }
+            commsAdapter.draftWhatsAppMessage(phone, body)
                 .map { ActionResult(req.actionId, true, it, verified = true) }
         })
         actionRegistry.register(RegisteredAction("web.search", "Open Google web search", riskLevel = ActionRiskLevel.LOW) { req ->
@@ -538,6 +573,7 @@ class AryaAgentCoordinator(private val context: Context) {
     fun triggerEmergencyStop() {
         emergencyStop.triggerStop("Stopped from UI")
         speechRecognizer.stopListening()
+        sarvamTts.stop()
         neuralTts.stop()
         ttsEngine.stop()
         _pendingConfirmation.value = null

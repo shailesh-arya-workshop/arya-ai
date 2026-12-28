@@ -51,4 +51,14 @@ class MainActivity : ComponentActivity() {
             (application as AryaApplication).coordinator.openLiveVoice()
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        FloatingOrbService.setVisible(false) // Never cover ARYA's own UI with the bubble
+    }
+
+    override fun onPause() {
+        FloatingOrbService.setVisible(true)
+        super.onPause()
+    }
 }

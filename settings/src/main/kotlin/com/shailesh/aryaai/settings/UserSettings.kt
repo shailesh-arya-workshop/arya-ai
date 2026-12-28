@@ -56,7 +56,9 @@ data class UserSettings(
     val selectedVoiceId: String = "",
     val useNeuralGeminiVoice: Boolean = true,
     val geminiVoiceName: String = "Charon",
-    val continuousVoiceMode: Boolean = false,
+    val sarvamSpeakerName: String = "shubh",
+    val voiceOnlyMode: Boolean = true,
+    val continuousVoiceMode: Boolean = true,
     val personalityStyle: String = "J.A.R.V.I.S. Warm Hinglish",
     val customGreeting: String = "Ji Sir, bataiye kaise ho? Main sun raha hoon.",
     val briefingHour: Int = 7,
@@ -86,6 +88,8 @@ class UserSettingsRepository(private val context: Context) {
         val VOICE_ID = stringPreferencesKey("voice_id")
         val USE_NEURAL_VOICE = booleanPreferencesKey("use_neural_gemini_voice")
         val GEMINI_VOICE_NAME = stringPreferencesKey("gemini_voice_name")
+        val SARVAM_SPEAKER_NAME = stringPreferencesKey("sarvam_speaker_name")
+        val VOICE_ONLY_MODE = booleanPreferencesKey("voice_only_mode")
         val CONTINUOUS_VOICE = booleanPreferencesKey("continuous_voice_mode")
         val PERSONALITY = stringPreferencesKey("personality_style")
         val GREETING = stringPreferencesKey("custom_greeting")
@@ -118,7 +122,9 @@ class UserSettingsRepository(private val context: Context) {
             selectedVoiceId = p[Keys.VOICE_ID].orEmpty(),
             useNeuralGeminiVoice = p[Keys.USE_NEURAL_VOICE] ?: true,
             geminiVoiceName = p[Keys.GEMINI_VOICE_NAME] ?: "Charon",
-            continuousVoiceMode = p[Keys.CONTINUOUS_VOICE] ?: false,
+            sarvamSpeakerName = p[Keys.SARVAM_SPEAKER_NAME] ?: "shubh",
+            voiceOnlyMode = p[Keys.VOICE_ONLY_MODE] ?: true,
+            continuousVoiceMode = p[Keys.CONTINUOUS_VOICE] ?: true,
             personalityStyle = p[Keys.PERSONALITY] ?: "J.A.R.V.I.S. Warm Hinglish",
             customGreeting = p[Keys.GREETING] ?: "Ji Sir, bataiye kaise ho? Main sun raha hoon.",
             briefingHour = p[Keys.BRIEFING_HOUR] ?: 7,
@@ -174,6 +180,14 @@ class UserSettingsRepository(private val context: Context) {
 
     suspend fun setContinuousVoice(enabled: Boolean) {
         context.aryaDataStore.edit { it[Keys.CONTINUOUS_VOICE] = enabled }
+    }
+
+    suspend fun setSarvamSpeaker(speaker: String) {
+        context.aryaDataStore.edit { it[Keys.SARVAM_SPEAKER_NAME] = speaker.trim().lowercase() }
+    }
+
+    suspend fun setVoiceOnlyMode(enabled: Boolean) {
+        context.aryaDataStore.edit { it[Keys.VOICE_ONLY_MODE] = enabled }
     }
 
     suspend fun setVoiceConfig(speed: Float, pitch: Float, volume: Float, voiceId: String, personality: String, greeting: String) {
